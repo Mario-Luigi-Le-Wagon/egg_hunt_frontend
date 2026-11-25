@@ -1,10 +1,12 @@
 [project]
 name = "egg-hunt-frontend"
 version = "0.1.0"
-description = "Add your description here"
+description = "Building a streamlit frontend page for egg hunt model"
 readme = "README.md"
 authors = [
-    { name = "Andrew Ou", email = "aorenliang@gmail.com" }
+    { name = "Andrew Ou", email = "aorenliang@gmail.com" },
+    { name = "Alberto Sticher" },
+    { name = "Caroline Cameron" },
 ]
 requires-python = ">=3.12"
 dependencies = [
