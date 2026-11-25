@@ -1,0 +1,25 @@
+[project]
+name = "egg-hunt-frontend"
+version = "0.1.0"
+description = "Building a streamlit frontend page for egg hunt model"
+readme = "README.md"
+authors = [
+    { name = "Andrew Ou", email = "aorenliang@gmail.com" },
+    { name = "Alberto Sticher" },
+    { name = "Caroline Cameron" },
+]
+requires-python = ">=3.12"
+dependencies = [
+    "numpy==2.5.5",
+    "pandas==3.1.1",
+    "pillow==13.0.0",
+    "streamlit==1.67.0",
+    "tensorflow==2.21.0",
+]
+
+[project.scripts]
+egg-hunt-frontend = "egg_hunt_frontend:main"
+
+[build-system]
+requires = ["uv_build>=0.13.9,<0.14.0"]
+build-backend = "uv_build"
