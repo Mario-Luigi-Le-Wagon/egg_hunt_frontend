@@ -6,7 +6,7 @@ readme = "README.md"
 authors = [
     { name = "Andrew Ou", email = "aorenliang@gmail.com" },
     { name = "Alberto Sticher" },
-    { name = "Caroline Cameron" },
+    { name = "Caroline Cameron" }
 ]
 requires-python = ">=3.12"
 dependencies = [
