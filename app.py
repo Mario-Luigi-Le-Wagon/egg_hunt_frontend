@@ -2,13 +2,19 @@ import base64
 import binascii
 import html
 import math
-import os
 from io import BytesIO
 from pathlib import Path
 
 import requests
 import streamlit as st
 from PIL import Image, ImageDraw, ImageOps
+
+API_CLASS_URL=st.secrets["API_CLASS_URL"]
+API_YOLO_URL=st.secrets["API_YOLO_URL"]
+
+
+yolo_api_url = API_YOLO_URL.rstrip("/")
+class_api_url = API_CLASS_URL.rstrip("/")
 
 
 def decode_image(value, field):
@@ -379,13 +385,6 @@ st.markdown(
     [data-testid="stProgressBar"] > div > div {
         background: linear-gradient(90deg, var(--blue), var(--violet), #c24985);
     }
-    [data-testid="stSidebar"] {
-        background: linear-gradient(180deg, #f8efff, #fff7f4 75%);
-        border-right: 1px solid rgba(119, 72, 220, .10);
-    }
-    [data-testid="stSidebar"] h2, [data-testid="stSidebar"] h3 {
-        color: #583583;
-    }
     [data-testid="stAlert"] { border-radius: 1rem; }
     hr { border-color: rgba(156, 38, 53, .13); }
     [data-testid="stExpander"] { margin-top: .15rem; }
@@ -409,20 +408,6 @@ st.markdown(
     .replace("__EMBLEM_IMAGE_DATA__", emblem_base64),
     unsafe_allow_html=True,
 )
-
-with st.sidebar:
-    st.header("🧪 Lab settings")
-    st.caption("Connect the two model services.")
-    yolo_api_url = st.text_input(
-        "YOLO API URL",
-        value=os.getenv("EGG_HUNT_YOLO_API_URL", "http://127.0.0.1:8081"),
-        help="For local Docker, map the YOLO container port 8080 to host port 8081.",
-    ).rstrip("/")
-    class_api_url = st.text_input(
-        "Classifier API URL",
-        value=os.getenv("EGG_HUNT_CLASS_API_URL", "http://127.0.0.1:8080"),
-        help="For local Docker, map the classifier container port 8080 to host port 8080.",
-    ).rstrip("/")
 
 with st.container(key="landing-layout"):
     species_column, controls_column = st.columns([1.15, 0.85], gap="medium")
@@ -494,7 +479,7 @@ if submitted:
     if image_bytes is None:
         st.warning("Upload an image or choose one of the examples first.")
     elif not yolo_api_url or not class_api_url:
-        st.error("Enter both API URLs in the sidebar.")
+        st.error("API URLs are missing.")
     else:
         try:
             with st.spinner("YOLO is locating eggs..."):
