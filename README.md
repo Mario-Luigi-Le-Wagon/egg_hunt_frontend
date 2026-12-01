@@ -8,7 +8,11 @@ primary classification result.
 The interface uses a warm, playful field-notes theme inspired by the project
 presentation, with pastel blush colors, teal-to-violet accents, and specimen
 cards. The hero subtitle describes the project, and the species names are
-presented as a microscopy reference image in `assets/species-guide.png`.
+presented as a microscopy reference image in `assets/species-guide.png`. The
+header combines the wordmark in `assets/egg-hunt-logo.png` with its microscope
+emblem in `assets/egg-hunt-emblem.png`. On wider screens, the species guide is
+displayed beside the upload and example controls; on narrow screens, the
+sections stack while keeping the guide image at a readable size.
 
 ## Run locally
 

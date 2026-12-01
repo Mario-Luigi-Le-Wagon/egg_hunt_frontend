@@ -1,5 +1,6 @@
 import base64
 import binascii
+import html
 import math
 import os
 from io import BytesIO
@@ -125,6 +126,15 @@ def draw_detection_boxes(image, detections):
 
 
 st.set_page_config(page_title="Egg Hunt", page_icon="🔬", layout="wide")
+logo_base64 = base64.b64encode(
+    (Path(__file__).parent / "assets" / "egg-hunt-logo.png").read_bytes()
+).decode("ascii")
+emblem_base64 = base64.b64encode(
+    (Path(__file__).parent / "assets" / "egg-hunt-emblem.png").read_bytes()
+).decode("ascii")
+species_guide_base64 = base64.b64encode(
+    (Path(__file__).parent / "assets" / "species-guide.png").read_bytes()
+).decode("ascii")
 st.markdown(
     """
     <style>
@@ -151,17 +161,15 @@ st.markdown(
         height: 0;
     }
     [data-testid="stHeader"] * { visibility: hidden; }
-    [data-testid="stMainBlockContainer"] { padding-top: 2rem; }
+    [data-testid="stMainBlockContainer"] { padding-top: .65rem; }
     h1, h2, h3, h4 {
         color: var(--ink);
         font-family: 'Avenir Next', 'Trebuchet MS', sans-serif;
         letter-spacing: -.025em;
     }
     .hero {
-        position: relative;
-        overflow: hidden;
-        padding: 2rem 12rem 2.1rem 2.4rem;
-        margin: .25rem 0 1.5rem;
+        padding: .65rem 1rem;
+        margin: 0 0 .55rem;
         border: 1px solid rgba(156, 38, 53, .10);
         border-radius: 1.6rem;
         background:
@@ -169,62 +177,115 @@ st.markdown(
             linear-gradient(112deg, #ffe5e2 0%, #fff1ed 54%, #f5ecff 100%);
         box-shadow: 0 12px 32px rgba(109, 52, 74, .08);
     }
-    .hero:before {
-        content: "🔬";
-        position: absolute;
-        right: 5.2rem;
-        top: 1.6rem;
-        font-size: 2.5rem;
-        transform: rotate(12deg);
+    .hero-inner {
+        display: grid;
+        grid-template-columns: minmax(0, 1fr) 112px;
+        align-items: center;
+        gap: 1rem;
+        max-width: 860px;
+        margin: 0 auto;
     }
-    .hero:after {
-        content: "";
-        position: absolute;
-        right: 3.8rem;
-        top: 4.1rem;
-        width: 4.6rem;
-        height: 6rem;
-        border-radius: 48% 48% 45% 45% / 58% 58% 42% 42%;
-        background:
-            radial-gradient(circle at 30% 42%, rgba(173, 104, 49, .38) 0 2px, transparent 3px),
-            radial-gradient(circle at 66% 52%, rgba(173, 104, 49, .32) 0 2px, transparent 3px),
-            radial-gradient(circle at 43% 72%, rgba(173, 104, 49, .3) 0 2px, transparent 3px),
-            linear-gradient(125deg, #fffdf5 10%, #f6e5c6 72%, #e8c99a);
-        box-shadow: inset -10px -8px 14px rgba(141, 91, 47, .12), 0 9px 14px rgba(107, 50, 56, .12);
-        transform: rotate(12deg);
+    .hero-brand {
+        min-width: 0;
+        text-align: center;
     }
     .hero-kicker {
         margin-bottom: .45rem;
         color: var(--berry);
-        font-size: .76rem;
+        font-size: .68rem;
         font-weight: 800;
         letter-spacing: .14em;
         text-transform: uppercase;
     }
-    .hero-title {
-        margin: 0;
-        color: var(--berry-dark);
-        font-family: 'Avenir Next', 'Trebuchet MS', sans-serif;
-        font-size: clamp(2.35rem, 5vw, 3.7rem);
-        font-weight: 900;
-        letter-spacing: -.055em;
-        line-height: 1;
+    .hero-inner img.hero-logo {
+        display: block;
+        width: 100%;
+        max-width: 380px;
+        height: auto;
+        margin: .25rem auto .4rem;
+    }
+    .hero-inner img.hero-emblem {
+        display: block;
+        width: 112px;
+        max-width: 112px;
+        height: auto;
+        margin: 0 auto;
+        justify-self: center;
     }
     .hero-copy {
         max-width: 42rem;
-        margin: .85rem 0 0;
+        margin: .35rem 0 0;
         color: #594257;
-        font-size: 1.03rem;
-        line-height: 1.6;
+        font-size: .86rem;
+        line-height: 1.35;
+    }
+    .species-guide {
+        margin: 0 0 .65rem;
+        padding: .65rem 1rem .75rem;
+        border: 1px solid rgba(156, 38, 53, .13);
+        border-radius: 1.15rem;
+        background: rgba(255, 255, 255, .76);
+        text-align: center;
+    }
+    .species-guide-title {
+        margin: 0 0 .4rem;
+        color: var(--berry);
+        font-size: .72rem;
+        font-weight: 800;
+        letter-spacing: .1em;
+        text-transform: uppercase;
+    }
+    .species-guide img {
+        display: block;
+        width: 100%;
+        max-width: 720px;
+        max-height: 320px;
+        margin: 0 auto;
+        object-fit: contain;
+        border-radius: .65rem;
     }
     [data-testid="stImage"] img {
         border-radius: .9rem;
     }
+    @media (min-width: 701px) {
+        .st-key-landing-layout [data-testid="stHorizontalBlock"] {
+            align-items: flex-start;
+        }
+    }
     @media (max-width: 700px) {
-        .hero { padding: 1.6rem 1.4rem 7rem; }
-        .hero:before { top: auto; right: 5rem; bottom: 3.4rem; }
-        .hero:after { top: auto; right: 1.4rem; bottom: .4rem; }
-        .hero-copy { max-width: 100%; }
+        .hero { padding: .7rem .8rem; }
+        .hero-inner {
+            grid-template-columns: minmax(0, 1fr) 92px;
+            gap: .5rem;
+        }
+        .hero-kicker { font-size: .62rem; letter-spacing: .09em; }
+        .hero-inner img.hero-logo { max-width: 300px; }
+        .hero-inner img.hero-emblem {
+            width: 92px;
+            max-width: 92px;
+        }
+        .hero-copy { max-width: 100%; font-size: .78rem; }
+        .species-guide {
+            margin-bottom: .5rem;
+            padding: .45rem .6rem .55rem;
+        }
+        .species-guide img { max-height: 270px; }
+        .st-key-landing-layout [data-testid="stHorizontalBlock"] {
+            flex-direction: column;
+            gap: .65rem;
+        }
+        .st-key-landing-layout [data-testid="column"] {
+            width: 100% !important;
+            flex: 1 1 100% !important;
+        }
+    }
+    @media (max-width: 460px) {
+        .hero-inner { grid-template-columns: 1fr; }
+        .hero-inner img.hero-emblem { display: none; }
+        .hero-brand { display: grid; grid-template-columns: minmax(0, 1fr); justify-items: center; }
+        .hero-inner img.hero-logo { max-width: 260px; }
+        .hero-kicker { margin-bottom: .2rem; }
+        .hero-copy { margin-top: .2rem; }
     }
     .section-label {
         margin: 1.2rem 0 .45rem;
@@ -235,13 +296,14 @@ st.markdown(
         text-transform: uppercase;
     }
     .stButton > button[kind="primary"], [data-testid="stFormSubmitButton"] button {
-        min-height: 3.1rem;
+        min-height: 3.6rem;
+        padding: 0 1.5rem;
         border: 0;
         border-radius: 999px;
         background: linear-gradient(100deg, #a52e3e, #7d236f);
         color: white;
         font-family: 'Avenir Next', 'Trebuchet MS', sans-serif;
-        font-size: 1rem;
+        font-size: 1.1rem;
         font-weight: 800;
         box-shadow: 0 7px 16px rgba(132, 37, 71, .2);
         transition: transform .15s ease, box-shadow .15s ease;
@@ -256,6 +318,7 @@ st.markdown(
         border: 1.5px dashed #e2a8ad;
         border-radius: 1.1rem;
         background: rgba(255, 255, 255, .68);
+        padding: .45rem .7rem;
     }
     [data-testid="stFileUploader"] section:hover {
         border-color: var(--berry);
@@ -278,6 +341,41 @@ st.markdown(
         font-family: 'Nunito', 'Trebuchet MS', sans-serif;
         font-weight: 800;
     }
+    .model-species {
+        min-height: 4.7rem;
+        margin: .25rem 0 .7rem;
+        padding: .8rem .9rem;
+        border-radius: .85rem;
+        background: #fff4f1;
+    }
+    .model-species-label {
+        display: block;
+        margin-bottom: .3rem;
+        color: #594257;
+        font-size: .78rem;
+        font-weight: 700;
+    }
+    .model-species-name {
+        display: block;
+        color: var(--berry-dark);
+        font-family: 'Nunito', 'Trebuchet MS', sans-serif;
+        font-size: 1.2rem;
+        font-weight: 800;
+        line-height: 1.35;
+        overflow-wrap: anywhere;
+    }
+    .confidence-label {
+        margin: .45rem 0 .15rem;
+        color: #594257;
+        font-size: .85rem;
+        font-weight: 800;
+    }
+    .confidence-value {
+        margin-top: -.25rem;
+        color: var(--berry-dark);
+        font-size: 1rem;
+        font-weight: 800;
+    }
     [data-testid="stProgressBar"] > div > div {
         background: linear-gradient(90deg, var(--blue), var(--violet), #c24985);
     }
@@ -290,26 +388,27 @@ st.markdown(
     }
     [data-testid="stAlert"] { border-radius: 1rem; }
     hr { border-color: rgba(156, 38, 53, .13); }
+    [data-testid="stExpander"] { margin-top: .15rem; }
+    [data-testid="stMainBlockContainer"] > div > div { gap: .4rem; }
     </style>
 
     <div class="hero">
-      <div class="hero-kicker">🔬 &nbsp; Le Wagon · Data Science Project</div>
-      <div class="hero-title">Egg Hunt</div>
-      <p class="hero-copy">
-        Parasitic Egg Detection and Classification in Microscopic Images
-      </p>
+      <div class="hero-inner">
+        <div class="hero-brand">
+          <div class="hero-kicker">🔬 &nbsp; Le Wagon · Data Science Project</div>
+          <img class="hero-logo" src="data:image/png;base64,__LOGO_IMAGE_DATA__" alt="Egg Hunt">
+          <p class="hero-copy">
+            Parasitic Egg Detection and Classification in Microscopic Images
+          </p>
+        </div>
+        <img class="hero-emblem" src="data:image/png;base64,__EMBLEM_IMAGE_DATA__" alt="Microscope view of a parasite egg">
+      </div>
     </div>
-    """,
+    """
+    .replace("__LOGO_IMAGE_DATA__", logo_base64)
+    .replace("__EMBLEM_IMAGE_DATA__", emblem_base64),
     unsafe_allow_html=True,
 )
-
-with st.container(border=True):
-    st.markdown('<div class="section-label">11 parasite egg species our models can identify</div>', unsafe_allow_html=True)
-    st.image(
-        Path(__file__).parent / "assets" / "species-guide.png",
-        caption="Species supported by our detection and classification models",
-        use_container_width=True,
-    )
 
 with st.sidebar:
     st.header("🧪 Lab settings")
@@ -325,54 +424,71 @@ with st.sidebar:
         help="For local Docker, map the classifier container port 8080 to host port 8080.",
     ).rstrip("/")
 
-st.markdown('<div class="section-label">01 · Choose a specimen</div>', unsafe_allow_html=True)
-uploaded_file = st.file_uploader(
-    "Drop a microscope image here, or browse",
-    type=["jpg", "jpeg", "png"],
-)
+with st.container(key="landing-layout"):
+    species_column, controls_column = st.columns([1.15, 0.85], gap="medium")
+    with species_column:
+        st.markdown(
+            '<div class="species-guide">'
+            '<div class="species-guide-title">11 parasite egg species our models can identify</div>'
+            f'<img src="data:image/png;base64,{species_guide_base64}" '
+            'alt="Microscope reference images of the 11 parasite egg species supported by the models">'
+            '</div>',
+            unsafe_allow_html=True,
+        )
 
-example_dir = Path(__file__).parent / "assets" / "examples"
-example_images = sorted(
-    path for path in example_dir.iterdir()
-    if path.is_file() and path.suffix.lower() in {".jpg", ".jpeg", ".png"}
-) if example_dir.is_dir() else []
-
-selected_example = None
-if example_images:
-    with st.expander("Or try an example image", expanded=False):
-        selected_example = st.selectbox(
-            "Choose a sample",
-            example_images,
-            index=None,
-            placeholder="Choose an example...",
-            format_func=lambda path: path.stem,
-            key="selected_example",
+    with controls_column:
+        st.markdown(
+            '<div class="section-label">01 · Choose a specimen</div>',
+            unsafe_allow_html=True,
+        )
+        uploaded_file = st.file_uploader(
+            "Drop a microscope image here, or browse",
+            type=["jpg", "jpeg", "png"],
             label_visibility="collapsed",
         )
-        if selected_example is not None:
-            with Image.open(selected_example) as example_image:
-                thumbnail = ImageOps.contain(example_image.convert("RGB"), (280, 150))
-            preview = Image.new("RGB", (280, 150), "#fffaf7")
-            preview.paste(
-                thumbnail,
-                ((preview.width - thumbnail.width) // 2, (preview.height - thumbnail.height) // 2),
-            )
-            st.image(preview, caption=f"Example: {selected_example.stem}", width=280)
 
-if uploaded_file is not None:
-    image_bytes = uploaded_file.getvalue()
-    image_filename = uploaded_file.name
-elif selected_example is not None:
-    image_bytes = selected_example.read_bytes()
-    image_filename = selected_example.name
-else:
-    image_bytes = None
-    image_filename = None
+        example_dir = Path(__file__).parent / "assets" / "examples"
+        example_images = sorted(
+            path for path in example_dir.iterdir()
+            if path.is_file() and path.suffix.lower() in {".jpg", ".jpeg", ".png"}
+        ) if example_dir.is_dir() else []
 
-if image_filename:
-    st.caption(f"Ready to analyze: **{image_filename}**")
+        selected_example = None
+        if example_images:
+            with st.expander("Or try an example image", expanded=False):
+                selected_example = st.selectbox(
+                    "Choose a sample",
+                    example_images,
+                    index=None,
+                    placeholder="Choose an example...",
+                    format_func=lambda path: path.stem,
+                    key="selected_example",
+                    label_visibility="collapsed",
+                )
+                if selected_example is not None:
+                    with Image.open(selected_example) as example_image:
+                        thumbnail = ImageOps.contain(example_image.convert("RGB"), (280, 150))
+                    preview = Image.new("RGB", (280, 150), "#fffaf7")
+                    preview.paste(
+                        thumbnail,
+                        ((preview.width - thumbnail.width) // 2, (preview.height - thumbnail.height) // 2),
+                    )
+                    st.image(preview, caption=f"Example: {selected_example.stem}", width=280)
 
-submitted = st.button("🔎  Find the egg", type="primary")
+        if uploaded_file is not None:
+            image_bytes = uploaded_file.getvalue()
+            image_filename = uploaded_file.name
+        elif selected_example is not None:
+            image_bytes = selected_example.read_bytes()
+            image_filename = selected_example.name
+        else:
+            image_bytes = None
+            image_filename = None
+
+        if image_filename:
+            st.caption(f"Ready to analyze: **{image_filename}**")
+
+        submitted = st.button("🔎  Find the egg", type="primary")
 
 if submitted:
     if image_bytes is None:
@@ -435,9 +551,19 @@ if submitted:
                                         )
                                     cnn_predictions = parse_classifier_response(classifier_payload)
                                     top_prediction = cnn_predictions[0]
-                                    st.metric("Top species", top_prediction["species"])
+                                    st.markdown(
+                                        '<div class="model-species">'
+                                        '<span class="model-species-label">Top species</span>'
+                                        f'<span class="model-species-name">{html.escape(top_prediction["species"])}</span>'
+                                        '</div>',
+                                        unsafe_allow_html=True,
+                                    )
+                                    st.markdown('<div class="confidence-label">Model confidence</div>', unsafe_allow_html=True)
                                     st.progress(min(top_prediction["confidence"], 0.999999))
-                                    st.caption(f"Confidence: {format_confidence(top_prediction['confidence'])}")
+                                    st.markdown(
+                                        f'<div class="confidence-value">{format_confidence(top_prediction["confidence"])}</div>',
+                                        unsafe_allow_html=True,
+                                    )
                                     if len(cnn_predictions) > 1:
                                         with st.expander("See other CNN guesses"):
                                             for prediction in cnn_predictions[1:]:
@@ -452,15 +578,25 @@ if submitted:
 
                             with yolo_column:
                                 st.markdown("#### 👁️ YOLO says")
-                                st.metric("Top species", detection["species"])
+                                st.markdown(
+                                    '<div class="model-species">'
+                                    '<span class="model-species-label">Top species</span>'
+                                    f'<span class="model-species-name">{html.escape(detection["species"])}</span>'
+                                    '</div>',
+                                    unsafe_allow_html=True,
+                                )
+                                st.markdown('<div class="confidence-label">Model confidence</div>', unsafe_allow_html=True)
                                 st.progress(min(detection["confidence"], 0.999999))
-                                st.caption(f"Confidence: {format_confidence(detection['confidence'])}")
+                                st.markdown(
+                                    f'<div class="confidence-value">{format_confidence(detection["confidence"])}</div>',
+                                    unsafe_allow_html=True,
+                                )
 
                             if top_prediction is not None:
                                 if detection["species"] == top_prediction["species"]:
                                     st.success("Same guess! Both models agree.")
                                 else:
-                                    st.info("Different guesses — an interesting specimen to review.")
+                                    st.info("Different guesses")
 
                     if index < len(detections):
                         st.divider()
