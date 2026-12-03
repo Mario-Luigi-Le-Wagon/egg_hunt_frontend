@@ -871,7 +871,7 @@ if app_view == "results":
                 with detection_column:
                     with st.container(border=True):
                         if detections:
-                            st.markdown("#### YOLO found an area of interest")
+                            st.markdown("#### YOLO found area(s) of interest")
                         else:
                             st.markdown("#### YOLO found no area of interest")
                         st.image(
