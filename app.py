@@ -1,13 +1,43 @@
 import base64
 import binascii
+import hashlib
 import html
 import math
+import re
 from io import BytesIO
 from pathlib import Path
 
 import requests
 import streamlit as st
 from PIL import Image, ImageDraw, ImageOps
+
+SPECIES_ORDER = (
+    "Fasciolopsis buski",
+    "Ascaris lumbricoides",
+    "Hookworm egg",
+    "Trichuris trichiura",
+    "Taenia spp. egg",
+    "Opisthorchis viverrine",
+    "Paragonimus spp.",
+    "Enterobius vermicularis",
+    "Hymenolepis diminuta",
+    "Capillaria philippinensis",
+    "Hymenolepis nana",
+)
+
+GUIDE_SPECIES_ORDER = (
+    "Ascaris lumbricoides",
+    "Capillaria philippinensis",
+    "Enterobius vermicularis",
+    "Fasciolopsis buski",
+    "Hookworm egg",
+    "Hymenolepis diminuta",
+    "Hymenolepis nana",
+    "Opisthorchis viverrine",
+    "Paragonimus spp.",
+    "Taenia spp. egg",
+    "Trichuris trichiura",
+)
 
 API_CLASS_URL=st.secrets["API_CLASS_URL"]
 API_YOLO_URL=st.secrets["API_YOLO_URL"]
@@ -131,7 +161,118 @@ def draw_detection_boxes(image, detections):
     return annotated
 
 
+@st.cache_data
+def create_example_thumbnail(image_bytes):
+    with Image.open(BytesIO(image_bytes)) as example_image:
+        thumbnail = ImageOps.contain(example_image.convert("RGB"), (280, 150))
+    preview = Image.new("RGB", (280, 150), "#fffaf7")
+    preview.paste(
+        thumbnail,
+        ((preview.width - thumbnail.width) // 2, (preview.height - thumbnail.height) // 2),
+    )
+    output = BytesIO()
+    preview.save(output, format="PNG")
+    return output.getvalue()
+
+
+def create_detection_preview(image, detections=None):
+    if isinstance(image, bytes):
+        with Image.open(BytesIO(image)) as source_image:
+            image = source_image.convert("RGB")
+    else:
+        image = image.convert("RGB")
+    thumbnail = ImageOps.contain(image, (280, 150))
+    offset_x = (280 - thumbnail.width) // 2
+    offset_y = (150 - thumbnail.height) // 2
+    preview = Image.new("RGB", (280, 150), "#fffaf7")
+    preview.paste(thumbnail, (offset_x, offset_y))
+    if not detections:
+        return preview
+
+    scale = thumbnail.width / image.width
+    scaled_detections = []
+    for detection in detections:
+        x1, y1, x2, y2 = detection["bbox"]
+        scaled_detections.append({
+            "bbox": [
+                offset_x + x1 * scale,
+                offset_y + y1 * scale,
+                offset_x + x2 * scale,
+                offset_y + y2 * scale,
+            ],
+        })
+    return draw_detection_boxes(preview, scaled_detections)
+
+
+def select_guide_species(species):
+    st.session_state["example_species"] = species
+    st.session_state.pop("selected_example_path", None)
+
+
+def begin_prediction():
+    if (
+        st.session_state.get("uploaded_image") is None
+        and not st.session_state.get("selected_example_path")
+    ):
+        st.session_state["selection_error"] = (
+            "Upload an image or select an example image before starting a prediction."
+        )
+        return
+
+    st.session_state.pop("selection_error", None)
+    st.session_state.pop("prediction_cache", None)
+    st.session_state["app_view"] = "results"
+    st.session_state["scroll_to_top"] = True
+
+
+def return_to_selection():
+    st.session_state["app_view"] = "selection"
+    st.session_state["scroll_to_top"] = True
+
+
+def is_species_prediction_correct(predicted_species, true_species):
+    return predicted_species.strip().casefold() == true_species.casefold()
+
+
 st.set_page_config(page_title="Egg Hunt", page_icon="🔬", layout="wide")
+
+
+@st.dialog("Full-size image", width="large")
+def show_full_size_image(image, caption):
+    st.image(image, caption=caption, width="stretch")
+    st.caption("Use the image fullscreen control to zoom in further.")
+
+
+if "selection_defaults_initialized" not in st.session_state:
+    st.session_state.pop("selected_example_path", None)
+    st.session_state.pop("example_species", None)
+    st.session_state["selection_defaults_initialized"] = True
+st.session_state.setdefault("app_view", "selection")
+app_view = st.session_state["app_view"]
+scroll_to_top = st.session_state.pop("scroll_to_top", False)
+if app_view == "results":
+    app_view_styles = ".hero, .st-key-landing-layout { display: none !important; }"
+else:
+    app_view_styles = """
+        @media (min-width: 701px) and (min-height: 700px) {
+            html, body {
+                height: 100% !important;
+                overflow: hidden !important;
+            }
+            [data-testid="stAppViewContainer"] {
+                height: 100vh !important;
+                overflow: hidden !important;
+            }
+            [data-testid="stMain"] {
+                height: 100% !important;
+                overflow-y: auto !important;
+            }
+            [data-testid="stMainBlockContainer"] {
+                min-height: 100%;
+                padding-bottom: .2rem !important;
+            }
+        }
+    """
 logo_base64 = base64.b64encode(
     (Path(__file__).parent / "assets" / "egg-hunt-logo.png").read_bytes()
 ).decode("ascii")
@@ -139,8 +280,59 @@ emblem_base64 = base64.b64encode(
     (Path(__file__).parent / "assets" / "egg-hunt-emblem.png").read_bytes()
 ).decode("ascii")
 species_guide_base64 = base64.b64encode(
-    (Path(__file__).parent / "assets" / "species-guide.png").read_bytes()
+    (
+        Path(__file__).parent
+        / "assets"
+        / "Samples-of-parasite-eggs-extracted-from-the-Chula-ParasiteEgg-11-dataset-Images-are.webp"
+    ).read_bytes()
 ).decode("ascii")
+species_guide_hotspot_styles = []
+for index, guide_species in enumerate(GUIDE_SPECIES_ORDER):
+    row, column = divmod(index, 4)
+    top = (0, 33.9, 67.8)[row]
+    species_guide_hotspot_styles.append(
+        f"""
+        .st-key-guide-species-{index} {{
+            position: absolute !important;
+            left: {column * 25.3}%;
+            top: {top}%;
+            width: 24%;
+            height: 26.8% !important;
+            min-height: 0 !important;
+            margin: 0 !important;
+            padding: 0 !important;
+            z-index: 2;
+        }}
+        .st-key-guide-species-{index} [data-testid="stButton"] {{
+            position: absolute !important;
+            inset: 0 !important;
+            width: 100% !important;
+            height: 100% !important;
+            min-height: 0 !important;
+        }}
+        .st-key-guide-species-{index} button {{
+            position: absolute !important;
+            inset: 0 !important;
+            width: 100% !important;
+            height: 100% !important;
+            min-height: 0 !important;
+            padding: 0;
+            border: 0;
+            border-radius: .25rem;
+            background: transparent;
+            color: transparent;
+            cursor: pointer;
+            font-size: 0;
+            box-shadow: none;
+        }}
+        .st-key-guide-species-{index} button:hover,
+        .st-key-guide-species-{index} button:focus-visible {{
+            outline: 2px solid var(--berry);
+            outline-offset: -2px;
+            background: rgba(156, 38, 53, .12);
+        }}
+        """
+    )
 st.markdown(
     """
     <style>
@@ -225,9 +417,9 @@ st.markdown(
         font-size: .86rem;
         line-height: 1.35;
     }
-    .species-guide {
+    .st-key-species-guide-panel {
         margin: 0 0 .65rem;
-        padding: .65rem 1rem .75rem;
+        padding: .55rem .65rem .65rem;
         border: 1px solid rgba(156, 38, 53, .13);
         border-radius: 1.15rem;
         background: rgba(255, 255, 255, .76);
@@ -241,15 +433,25 @@ st.markdown(
         letter-spacing: .1em;
         text-transform: uppercase;
     }
-    .species-guide img {
-        display: block;
-        width: 100%;
-        max-width: 720px;
-        max-height: 320px;
-        margin: 0 auto;
-        object-fit: contain;
-        border-radius: .65rem;
+    .species-guide-hint {
+        margin: 0 0 .45rem;
+        color: var(--muted);
+        font-size: .78rem;
     }
+    .st-key-species-guide-hotspots {
+        position: relative;
+        width: 100%;
+        max-width: 520px;
+        aspect-ratio: 850 / 763;
+        margin: 0 auto;
+        overflow: hidden;
+        border-radius: .65rem;
+        background-image: url("data:image/webp;base64,__SPECIES_GUIDE_IMAGE_DATA__");
+        background-position: center;
+        background-repeat: no-repeat;
+        background-size: 100% 100%;
+    }
+    __SPECIES_GUIDE_HOTSPOT_STYLES__
     [data-testid="stImage"] img {
         border-radius: .9rem;
     }
@@ -271,16 +473,23 @@ st.markdown(
             max-width: 92px;
         }
         .hero-copy { max-width: 100%; font-size: .78rem; }
-        .species-guide {
+        .st-key-species-guide-panel {
             margin-bottom: .5rem;
             padding: .45rem .6rem .55rem;
         }
-        .species-guide img { max-height: 270px; }
         .st-key-landing-layout [data-testid="stHorizontalBlock"] {
             flex-direction: column;
             gap: .65rem;
         }
         .st-key-landing-layout [data-testid="column"] {
+            width: 100% !important;
+            flex: 1 1 100% !important;
+        }
+        .st-key-prediction-results [data-testid="stHorizontalBlock"] {
+            flex-direction: column;
+            gap: .35rem;
+        }
+        .st-key-prediction-results [data-testid="column"] {
             width: 100% !important;
             flex: 1 1 100% !important;
         }
@@ -354,6 +563,20 @@ st.markdown(
         border-radius: .85rem;
         background: #fff4f1;
     }
+    .model-species-primary {
+        min-height: 0;
+        margin: .1rem 0 .6rem;
+        padding: .8rem .95rem;
+        border: 1px solid rgba(156, 38, 53, .2);
+        border-left: .35rem solid var(--berry);
+        background: linear-gradient(110deg, var(--pink), var(--paper));
+        box-shadow: 0 6px 16px rgba(116, 27, 42, .1);
+    }
+    .model-species-secondary {
+        min-height: 0;
+        margin: .1rem 0 .4rem;
+        padding: .45rem .6rem;
+    }
     .model-species-label {
         display: block;
         margin-bottom: .3rem;
@@ -370,17 +593,56 @@ st.markdown(
         line-height: 1.35;
         overflow-wrap: anywhere;
     }
-    .confidence-label {
-        margin: .45rem 0 .15rem;
-        color: #594257;
-        font-size: .85rem;
+    .model-species-primary .model-species-name {
+        font-size: 1.7rem;
+    }
+    .model-species-secondary .model-species-name {
+        font-size: 1.05rem;
+    }
+    .model-species-match {
+        display: block;
+        margin-top: .4rem;
+        padding-top: .35rem;
+        border-top: 1px solid rgba(156, 38, 53, .13);
+        color: var(--muted);
+        font-size: .78rem;
+        font-weight: 700;
+    }
+    .model-species-match strong {
+        color: var(--berry-dark);
+    }
+    .st-key-prediction-results .section-label {
+        margin-top: .45rem;
+        margin-bottom: .2rem;
+    }
+    .st-key-prediction-results .model-species-primary {
+        margin: .1rem 0 .4rem;
+        padding: .65rem .85rem;
+    }
+    .st-key-prediction-results .model-species-secondary {
+        margin: .1rem 0 .3rem;
+        padding: .4rem .55rem;
+    }
+    .st-key-prediction-results .model-species-match {
+        margin-top: .3rem;
+        padding-top: .25rem;
+    }
+    .st-key-prediction-results .confidence-summary {
+        margin: .1rem 0 .3rem;
+    }
+    .confidence-summary {
+        display: flex;
+        align-items: baseline;
+        justify-content: space-between;
+        gap: .35rem;
+        margin: .1rem 0 .35rem;
+        color: var(--muted);
+        font-size: .8rem;
         font-weight: 800;
     }
-    .confidence-value {
-        margin-top: -.25rem;
+    .confidence-summary strong {
         color: var(--berry-dark);
         font-size: 1rem;
-        font-weight: 800;
     }
     [data-testid="stProgressBar"] > div > div {
         background: linear-gradient(90deg, var(--blue), var(--violet), #c24985);
@@ -389,6 +651,7 @@ st.markdown(
     hr { border-color: rgba(156, 38, 53, .13); }
     [data-testid="stExpander"] { margin-top: .15rem; }
     [data-testid="stMainBlockContainer"] > div > div { gap: .4rem; }
+    __APP_VIEW_STYLES__
     </style>
 
     <div class="hero">
@@ -405,21 +668,42 @@ st.markdown(
     </div>
     """
     .replace("__LOGO_IMAGE_DATA__", logo_base64)
-    .replace("__EMBLEM_IMAGE_DATA__", emblem_base64),
+    .replace("__EMBLEM_IMAGE_DATA__", emblem_base64)
+    .replace("__SPECIES_GUIDE_IMAGE_DATA__", species_guide_base64)
+    .replace("__SPECIES_GUIDE_HOTSPOT_STYLES__", "".join(species_guide_hotspot_styles))
+    .replace("__APP_VIEW_STYLES__", app_view_styles),
     unsafe_allow_html=True,
 )
+
+if scroll_to_top:
+    st.html(
+        "<script>requestAnimationFrame(() => {"
+        "const main = document.querySelector('[data-testid=\"stMain\"]');"
+        "if (main) main.scrollTo({top: 0, behavior: 'smooth'});"
+        "window.scrollTo({top: 0, behavior: 'smooth'});"
+        "});</script>",
+        unsafe_allow_javascript=True,
+    )
 
 with st.container(key="landing-layout"):
     species_column, controls_column = st.columns([1.15, 0.85], gap="medium")
     with species_column:
-        st.markdown(
-            '<div class="species-guide">'
-            '<div class="species-guide-title">11 parasite egg species our models can identify</div>'
-            f'<img src="data:image/png;base64,{species_guide_base64}" '
-            'alt="Microscope reference images of the 11 parasite egg species supported by the models">'
-            '</div>',
-            unsafe_allow_html=True,
-        )
+        with st.container(key="species-guide-panel"):
+            st.markdown(
+                '<div class="species-guide-title">11 parasite egg species our models can identify</div>'
+                '<p class="species-guide-hint">Click an egg image to see its two examples</p>',
+                unsafe_allow_html=True,
+            )
+            with st.container(key="species-guide-hotspots"):
+                for index, guide_species in enumerate(GUIDE_SPECIES_ORDER):
+                    st.button(
+                        guide_species,
+                        key=f"guide-species-{index}",
+                        help=f"Show examples for {guide_species}",
+                        use_container_width=True,
+                        on_click=select_guide_species,
+                        args=(guide_species,),
+                    )
 
     with controls_column:
         st.markdown(
@@ -429,6 +713,7 @@ with st.container(key="landing-layout"):
         uploaded_file = st.file_uploader(
             "Drop a microscope image here, or browse",
             type=["jpg", "jpeg", "png"],
+            key="uploaded_image",
             label_visibility="collapsed",
         )
 
@@ -437,28 +722,67 @@ with st.container(key="landing-layout"):
             path for path in example_dir.iterdir()
             if path.is_file() and path.suffix.lower() in {".jpg", ".jpeg", ".png"}
         ) if example_dir.is_dir() else []
+        if uploaded_file is not None:
+            st.session_state.pop("selected_example_path", None)
 
+        species_by_name = {species.casefold(): species for species in SPECIES_ORDER}
+        images_by_species = {}
+        for path in example_images:
+            species_name = re.sub(r"\s+\d+$", "", path.stem).strip()
+            species = species_by_name.get(species_name.casefold(), "Other")
+            images_by_species.setdefault(species, []).append(path)
         selected_example = None
         if example_images:
-            with st.expander("Or try an example image", expanded=False):
-                selected_example = st.selectbox(
-                    "Choose a sample",
-                    example_images,
-                    index=None,
-                    placeholder="Choose an example...",
-                    format_func=lambda path: path.stem,
-                    key="selected_example",
-                    label_visibility="collapsed",
+            st.markdown(
+                '<div class="section-label">…or pick an example</div>',
+                unsafe_allow_html=True,
+            )
+            selected_species = st.session_state.get("example_species")
+            if selected_species in images_by_species:
+                st.markdown(f"#### {selected_species} examples")
+                species_images = images_by_species[selected_species]
+                thumbnail_columns = st.columns(min(2, len(species_images)))
+                for index, example_path in enumerate(species_images):
+                    with thumbnail_columns[index % len(thumbnail_columns)]:
+                        is_selected = (
+                            st.session_state.get("selected_example_path") == str(example_path)
+                        )
+                        caption = example_path.stem
+                        if is_selected:
+                            caption += " · Selected"
+                        st.image(
+                            create_example_thumbnail(example_path.read_bytes()),
+                            caption=caption,
+                            use_container_width=True,
+                        )
+                        st.button(
+                            "Use this image",
+                            key=f"use-example-{example_path.name}",
+                            use_container_width=True,
+                            disabled=uploaded_file is not None,
+                            on_click=lambda path=str(example_path): st.session_state.update(
+                                selected_example_path=path
+                            ),
+                        )
+            else:
+                st.info(
+                    "Select one of the species on the left to see optional examples. "
+                    "You can also upload your own image above."
                 )
-                if selected_example is not None:
-                    with Image.open(selected_example) as example_image:
-                        thumbnail = ImageOps.contain(example_image.convert("RGB"), (280, 150))
-                    preview = Image.new("RGB", (280, 150), "#fffaf7")
-                    preview.paste(
-                        thumbnail,
-                        ((preview.width - thumbnail.width) // 2, (preview.height - thumbnail.height) // 2),
-                    )
-                    st.image(preview, caption=f"Example: {selected_example.stem}", width=280)
+
+            selected_example_path = st.session_state.get("selected_example_path")
+            if selected_example_path:
+                selected_example = next(
+                    (path for path in example_images if str(path) == selected_example_path),
+                    None,
+                )
+                if selected_example is None:
+                    st.session_state.pop("selected_example_path", None)
+
+        example_true_species = None
+        if uploaded_file is None and selected_example is not None:
+            example_species_name = re.sub(r"\s+\d+$", "", selected_example.stem).strip()
+            example_true_species = species_by_name.get(example_species_name.casefold())
 
         if uploaded_file is not None:
             image_bytes = uploaded_file.getvalue()
@@ -472,61 +796,117 @@ with st.container(key="landing-layout"):
 
         if image_filename:
             st.caption(f"Ready to analyze: **{image_filename}**")
+            st.session_state.pop("selection_error", None)
 
-        submitted = st.button("🔎  Find the egg", type="primary")
+        st.button(
+            "🔎  Find the egg",
+            type="primary",
+            on_click=begin_prediction,
+        )
+        if st.session_state.get("selection_error"):
+            st.error(st.session_state["selection_error"])
 
-if submitted:
-    if image_bytes is None:
-        st.warning("Upload an image or choose one of the examples first.")
-    elif not yolo_api_url or not class_api_url:
-        st.error("API URLs are missing.")
-    else:
-        try:
-            with st.spinner("YOLO is locating eggs..."):
-                yolo_payload = post_image(
-                    yolo_api_url,
-                    image_filename,
-                    image_bytes,
+if app_view == "results":
+    with st.container(key="prediction-results"):
+        st.button(
+            "← Back to selection",
+            key="back-to-selection",
+            on_click=return_to_selection,
+        )
+        if example_true_species is not None:
+            st.caption(f"Example reference species: **{example_true_species}**")
+        if image_bytes is None:
+            st.warning("Upload an image or choose one of the examples first.")
+        elif not yolo_api_url or not class_api_url:
+            st.error("API URLs are missing.")
+        else:
+            try:
+                image_key = hashlib.sha256(image_bytes).hexdigest()
+                prediction_cache = st.session_state.get("prediction_cache")
+                if (
+                    prediction_cache is None
+                    or prediction_cache.get("image_key") != image_key
+                ):
+                    with st.spinner("YOLO is locating eggs..."):
+                        yolo_payload = post_image(
+                            yolo_api_url,
+                            image_filename,
+                            image_bytes,
+                        )
+                    detections = parse_yolo_response(yolo_payload)
+                    prediction_cache = {
+                        "image_key": image_key,
+                        "detections": detections,
+                        "classifications": [None] * len(detections),
+                    }
+                    st.session_state["prediction_cache"] = prediction_cache
+                detections = prediction_cache["detections"]
+                original_image = ImageOps.exif_transpose(
+                    Image.open(BytesIO(image_bytes)).convert("RGB")
                 )
-            detections = parse_yolo_response(yolo_payload)
-            original_image = ImageOps.exif_transpose(
-                Image.open(BytesIO(image_bytes)).convert("RGB")
-            )
 
-            st.markdown('<div class="section-label">02 · Detection map</div>', unsafe_allow_html=True)
-            original_column, detection_column = st.columns(2)
-            with original_column:
-                st.markdown("#### Uploaded image")
-                st.image(original_image, width=360)
-            with detection_column:
-                st.markdown("#### YOLO detection")
-                st.image(
-                    draw_detection_boxes(original_image, detections),
-                    caption="Detected egg locations",
-                    width=360,
+                st.markdown(
+                    '<div class="section-label">YOLO egg detection</div>',
+                    unsafe_allow_html=True,
                 )
-
-            if not detections:
-                st.info("No eggs found this time. Try another image or check the detection service.")
-            else:
-                st.markdown('<div class="section-label">03 · Model Comparison</div>', unsafe_allow_html=True)
-                st.subheader("One crop, two guesses")
-                for index, detection in enumerate(detections, start=1):
+                st.caption(
+                    "Select View full size on either image to inspect the full-resolution version."
+                )
+                detection_image = draw_detection_boxes(original_image, detections)
+                original_column, detection_column = st.columns(2)
+                with original_column:
                     with st.container(border=True):
-                        st.markdown(f"### 🥚 Specimen {index}")
-                        image_column, results_column = st.columns([1, 2], vertical_alignment="center")
-                        with image_column:
-                            st.image(
-                                detection["crop_image"],
-                                caption="The detected crop",
-                                width=200,
+                        st.markdown("#### Uploaded image")
+                        st.image(
+                            create_detection_preview(original_image),
+                            caption="Input image",
+                            width=280,
+                        )
+                        if st.button(
+                            "View full size",
+                            key="zoom-input-image",
+                            use_container_width=True,
+                        ):
+                            show_full_size_image(original_image, "Input image")
+                with detection_column:
+                    with st.container(border=True):
+                        if detections:
+                            st.markdown("#### YOLO found eggs here")
+                        else:
+                            st.markdown("#### YOLO found no eggs")
+                        st.image(
+                            create_detection_preview(original_image, detections),
+                            caption=(
+                                "Red boxes mark detections"
+                                if detections
+                                else "No eggs detected"
+                            ),
+                            width=280,
+                        )
+                        if st.button(
+                            "View full size",
+                            key="zoom-detection-image",
+                            use_container_width=True,
+                        ):
+                            show_full_size_image(
+                                detection_image,
+                                "YOLO detections (red boxes)",
                             )
 
-                        with results_column:
-                            cnn_column, yolo_column = st.columns(2)
-                            top_prediction = None
-                            with cnn_column:
-                                st.markdown("#### 🧠 Our CNN")
+                if not detections:
+                    st.info("No eggs found this time. Try another image or check the detection service.")
+                else:
+                    st.markdown(
+                        '<div class="section-label">CNN and YOLO predictions</div>',
+                        unsafe_allow_html=True,
+                    )
+                    for index, detection in enumerate(detections, start=1):
+                        with st.container(border=True):
+                            st.markdown(f"### 🥚 Specimen {index}")
+                            classification_result = prediction_cache["classifications"][index - 1]
+                            if classification_result is None:
+                                cnn_predictions = None
+                                cnn_error = None
                                 try:
                                     with st.spinner(f"Classifying specimen {index}..."):
                                         classifier_payload = post_image(
@@ -535,20 +915,92 @@ if submitted:
                                             detection["crop_image"],
                                         )
                                     cnn_predictions = parse_classifier_response(classifier_payload)
-                                    top_prediction = cnn_predictions[0]
-                                    st.markdown(
-                                        '<div class="model-species">'
-                                        '<span class="model-species-label">Top species</span>'
-                                        f'<span class="model-species-name">{html.escape(top_prediction["species"])}</span>'
-                                        '</div>',
-                                        unsafe_allow_html=True,
+                                except requests.exceptions.RequestException as error:
+                                    cnn_error = f"CNN service unavailable: {error}"
+                                except ValueError as error:
+                                    cnn_error = f"Could not read CNN result: {error}"
+                                classification_result = {
+                                    "predictions": cnn_predictions,
+                                    "error": cnn_error,
+                                }
+                                prediction_cache["classifications"][index - 1] = classification_result
+                                st.session_state["prediction_cache"] = prediction_cache
+                            else:
+                                cnn_predictions = classification_result["predictions"]
+                                cnn_error = classification_result["error"]
+
+                            top_prediction = (
+                                cnn_predictions[0] if cnn_predictions is not None else None
+                            )
+                            cnn_status = None
+                            yolo_status = None
+                            if example_true_species is not None:
+                                if top_prediction is None:
+                                    cnn_status = "Unavailable"
+                                elif is_species_prediction_correct(
+                                    top_prediction["species"],
+                                    example_true_species,
+                                ):
+                                    cnn_status = "Correct"
+                                else:
+                                    cnn_status = "Incorrect"
+                                yolo_status = (
+                                    "Correct"
+                                    if is_species_prediction_correct(
+                                        detection["species"],
+                                        example_true_species,
                                     )
-                                    st.markdown('<div class="confidence-label">Model confidence</div>', unsafe_allow_html=True)
-                                    st.progress(min(top_prediction["confidence"], 0.999999))
-                                    st.markdown(
-                                        f'<div class="confidence-value">{format_confidence(top_prediction["confidence"])}</div>',
-                                        unsafe_allow_html=True,
+                                    else "Incorrect"
+                                )
+                            cnn_match = (
+                                '<span class="model-species-match">Example check: '
+                                f'<strong>{cnn_status}</strong></span>'
+                                if cnn_status is not None
+                                else ""
+                            )
+                            yolo_match = (
+                                '<span class="model-species-match">Example check: '
+                                f'<strong>{yolo_status}</strong></span>'
+                                if yolo_status is not None
+                                else ""
+                            )
+                            image_column, predictions_column = st.columns(
+                                [1.2, 3],
+                                vertical_alignment="center",
+                            )
+                            with image_column:
+                                st.image(
+                                    create_detection_preview(detection["crop_image"]),
+                                    caption="Detected crop",
+                                    width=280,
+                                )
+
+                            with predictions_column:
+                                st.markdown("### ✨ Our Model")
+                                if top_prediction is not None:
+                                    cnn_species_column, cnn_confidence_column = st.columns(
+                                        [1.75, 1],
+                                        gap="small",
+                                        vertical_alignment="center",
                                     )
+                                    with cnn_species_column:
+                                        st.markdown(
+                                            '<div class="model-species model-species-primary">'
+                                            '<span class="model-species-label">Top species</span>'
+                                            f'<span class="model-species-name">{html.escape(top_prediction["species"])}</span>'
+                                            f'{cnn_match}'
+                                            '</div>',
+                                            unsafe_allow_html=True,
+                                        )
+                                    with cnn_confidence_column:
+                                        st.markdown(
+                                            '<div class="confidence-summary">'
+                                            '<span>Confidence</span>'
+                                            f'<strong>{format_confidence(top_prediction["confidence"])}</strong>'
+                                            '</div>',
+                                            unsafe_allow_html=True,
+                                        )
+                                        st.progress(min(top_prediction["confidence"], 0.999999))
                                     if len(cnn_predictions) > 1:
                                         with st.expander("See other CNN guesses"):
                                             for prediction in cnn_predictions[1:]:
@@ -556,36 +1008,43 @@ if submitted:
                                                     f"{prediction['species']} · "
                                                     f"{format_confidence(prediction['confidence'])}"
                                                 )
-                                except requests.exceptions.RequestException as error:
-                                    st.error(f"CNN service unavailable: {error}")
-                                except ValueError as error:
-                                    st.error(f"Could not read CNN result: {error}")
-
-                            with yolo_column:
-                                st.markdown("#### 👁️ YOLO says")
-                                st.markdown(
-                                    '<div class="model-species">'
-                                    '<span class="model-species-label">Top species</span>'
-                                    f'<span class="model-species-name">{html.escape(detection["species"])}</span>'
-                                    '</div>',
-                                    unsafe_allow_html=True,
-                                )
-                                st.markdown('<div class="confidence-label">Model confidence</div>', unsafe_allow_html=True)
-                                st.progress(min(detection["confidence"], 0.999999))
-                                st.markdown(
-                                    f'<div class="confidence-value">{format_confidence(detection["confidence"])}</div>',
-                                    unsafe_allow_html=True,
-                                )
-
-                            if top_prediction is not None:
-                                if detection["species"] == top_prediction["species"]:
-                                    st.success("Same guess! Both models agree.")
                                 else:
-                                    st.info("Different guesses")
+                                    st.error(cnn_error or "No valid CNN prediction was returned.")
 
-                    if index < len(detections):
-                        st.divider()
-        except requests.exceptions.RequestException as error:
-            st.error(f"Could not reach the YOLO API: {error}")
-        except ValueError as error:
-            st.error(f"Could not read the YOLO response: {error}")
+                                st.divider()
+                                st.markdown("#### YOLO (Industry Standard)")
+                                yolo_species_column, yolo_confidence_column = st.columns(
+                                    [1.75, 1],
+                                    gap="small",
+                                    vertical_alignment="center",
+                                )
+                                with yolo_species_column:
+                                    st.markdown(
+                                        '<div class="model-species model-species-secondary">'
+                                        '<span class="model-species-label">Top species</span>'
+                                        f'<span class="model-species-name">{html.escape(detection["species"])}</span>'
+                                        f'{yolo_match}'
+                                        '</div>',
+                                        unsafe_allow_html=True,
+                                    )
+                                with yolo_confidence_column:
+                                    st.markdown(
+                                        '<div class="confidence-summary">'
+                                        '<span>Confidence</span>'
+                                        f'<strong>{format_confidence(detection["confidence"])}</strong>'
+                                        '</div>',
+                                        unsafe_allow_html=True,
+                                    )
+                                    st.progress(min(detection["confidence"], 0.999999))
+                                if top_prediction is not None:
+                                    if detection["species"] == top_prediction["species"]:
+                                        st.caption("Both models agree.")
+                                    else:
+                                        st.caption("The model predictions differ.")
+
+                        if index < len(detections):
+                            st.divider()
+            except requests.exceptions.RequestException as error:
+                st.error(f"Could not reach the YOLO API: {error}")
+            except ValueError as error:
+                st.error(f"Could not read the YOLO response: {error}")
