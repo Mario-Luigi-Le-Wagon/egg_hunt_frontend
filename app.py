@@ -1012,7 +1012,7 @@ if app_view == "results":
                                     st.error(cnn_error or "No valid CNN prediction was returned.")
 
                                 st.divider()
-                                st.markdown("#### YOLO (Industry Standard)")
+                                st.markdown("#### YOLO (Generalist Model)")
                                 yolo_species_column, yolo_confidence_column = st.columns(
                                     [1.75, 1],
                                     gap="small",
